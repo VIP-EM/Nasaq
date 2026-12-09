@@ -2,27 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, CalendarDays, Check, CheckCheck,
   ChevronDown, ChevronLeft, ChevronRight, Circle, Clock3, Leaf, ListTodo, LoaderCircle,
-  Plus, Repeat2, Sparkles, Trash2, X,
+  Plus, Repeat2, Sparkles, Trash2, X, Settings2,
 } from 'lucide-react';
-
-type Priority = 'high' | 'medium' | 'low';
-type Recurrence = 'daily' | 'weekly' | null;
-type Task = {
-  id: string;
-  seriesId?: string;
-  title: string;
-  notes: string;
-  dueDate: string;
-  time: string;
-  priority: Priority;
-  recurrence: Recurrence;
-  completed: boolean;
-  createdAt: number;
-  rank?: number;
-};
+import { mergeWorkspace, newId, readWorkspace, saveWorkspace, visibleItems, type Priority, type Recurrence, type Task, type WorkspaceState } from './model';
+import WorkspaceTools from './WorkspaceTools';
 
 type View = 'day' | 'week';
-const STORAGE_KEY = 'almorshd.tasks.v1';
 const weekday = new Intl.DateTimeFormat('ar', { weekday: 'long' });
 const fullDate = new Intl.DateTimeFormat('ar', { day: 'numeric', month: 'long', year: 'numeric' });
 const shortDate = new Intl.DateTimeFormat('ar', { day: 'numeric', month: 'short' });
@@ -49,16 +34,6 @@ function shiftDate(value: string, days: number) {
   date.setDate(date.getDate() + days);
   return dateKey(date);
 }
-function readTasks(): Task[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return [];
-    const value: unknown = JSON.parse(stored);
-    return Array.isArray(value) ? value.filter((item): item is Task => Boolean(item && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.dueDate === 'string')) : [];
-  } catch {
-    return [];
-  }
-}
 function compareTasks(a: Task, b: Task) {
   if (a.completed !== b.completed) return Number(a.completed) - Number(b.completed);
   if (a.rank !== undefined && b.rank !== undefined && a.rank !== b.rank) return a.rank - b.rank;
@@ -69,10 +44,19 @@ function compareTasks(a: Task, b: Task) {
   const priorityRank = { high: 0, medium: 1, low: 2 };
   return priorityRank[a.priority] - priorityRank[b.priority] || a.createdAt - b.createdAt;
 }
-function id() { return crypto.randomUUID(); }
+function id() { return newId(); }
 
 function App() {
-  const [tasks, setTasks] = useState<Task[]>(readTasks);
+  const [workspace, setWorkspace] = useState<WorkspaceState>(readWorkspace);
+  const tasks = visibleItems(workspace.tasks);
+  const setTasks = (change: Task[] | ((current: Task[]) => Task[])) => setWorkspace((current) => ({ ...current, tasks: typeof change === 'function' ? change(visibleItems(current.tasks)) : change }));
+  const [user, setUser] = useState<{ openId: string; name: string; email: string } | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [syncStatus, setSyncStatus] = useState('محلي على هذا الجهاز');
+  const [workspaceId, setWorkspaceId] = useState<number | null>(null);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [members, setMembers] = useState<Array<{ openId: string; name: string; email: string; role: string }>>([]);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [view, setView] = useState<View>('day');
   const [editorTask, setEditorTask] = useState<Task | null | undefined>(undefined);
@@ -80,15 +64,77 @@ function App() {
   const [suggesting, setSuggesting] = useState(false);
   const [notice, setNotice] = useState('');
 
+  useEffect(() => { if (!saveWorkspace(workspace)) setNotice('تعذّر الحفظ على هذا الجهاز. تحقّق من مساحة التخزين المتاحة.'); }, [workspace]);
+
+  const cloudPayload = (state: WorkspaceState) => ({ tasks: state.tasks, projects: state.projects, habits: state.habits, focusSessions: state.focusSessions, templates: state.templates, reminders: state.reminders });
+  const loadCloud = async (uid: number | null = null) => {
+    const url = uid ? `/api/workspace/state?workspaceId=${uid}` : '/api/workspace/state';
+    const response = await fetch(url, { credentials: 'include' });
+    if (!response.ok) throw new Error(`تعذّر تحميل مساحة العمل (${response.status})`);
+    return await response.json() as { workspaceId: number; revision: number; state: Partial<WorkspaceState> };
+  };
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); }
-    catch { setNotice('تعذّر الحفظ على هذا الجهاز. تحقّق من مساحة التخزين المتاحة.'); }
-  }, [tasks]);
+    let alive = true;
+    (async () => {
+      try {
+        const me = await fetch('/api/auth/me', { credentials: 'include' });
+        if (!me.ok) { if (alive) setSyncStatus('محلي على هذا الجهاز'); return; }
+        const identity = await me.json() as { user?: { openId: string; name: string; email: string } };
+        if (!identity.user) throw new Error('تعذّر التحقق من الحساب');
+        const cloud = await loadCloud();
+        if (!alive) return;
+        const local = readWorkspace();
+        const merged = mergeWorkspace(local, cloud.state);
+        setUser(identity.user); setWorkspaceId(cloud.workspaceId); setRevision(cloud.revision); setWorkspace(merged);
+        setSyncStatus('متصل — جارٍ مزامنة التغييرات');
+        const m = await fetch(`/api/workspace/members?workspaceId=${cloud.workspaceId}`, { credentials: 'include' });
+        if (m.ok && alive) setMembers(((await m.json()) as { members: typeof members }).members);
+      } catch (error) { if (alive) setSyncStatus(error instanceof Error ? `محفوظ محليًا · ${error.message}` : 'محفوظ محليًا'); }
+      finally { if (alive) setAuthLoading(false); }
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!user || workspaceId === null || revision === null || authLoading) return;
+    const timer = window.setTimeout(async () => {
+      setSyncStatus('جارٍ المزامنة…');
+      try {
+        let currentRevision = revision;
+        let payload = cloudPayload(workspace);
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const response = await fetch('/api/workspace/state', { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, revision: currentRevision, state: payload }) });
+          if (response.ok) { const saved = await response.json() as { revision: number }; setRevision(saved.revision); setSyncStatus('متزامن الآن'); return; }
+          if (response.status !== 409 || attempt) throw new Error('تعذّرت المزامنة');
+          const latest = await loadCloud(workspaceId);
+          const combined = mergeWorkspace(workspace, latest.state); setWorkspace(combined); setRevision(latest.revision); currentRevision = latest.revision; payload = cloudPayload(combined);
+        }
+      } catch { setSyncStatus('محفوظ محليًا — ستُعاد المحاولة عند الاتصال'); }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [workspace, user, workspaceId, revision, authLoading]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(''), 3600);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  function login() { window.location.assign(`/api/auth/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`); }
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    setUser(null); setWorkspaceId(null); setRevision(null); setMembers([]); setSyncStatus('محلي على هذا الجهاز');
+  }
+  async function createInvite(role: 'editor' | 'viewer') {
+    const response = await fetch('/api/workspace/invites', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) });
+    if (!response.ok) throw new Error('تعذّر إنشاء الدعوة');
+    const result = await response.json() as { token: string };
+    const link = new URL(location.href); link.search = ''; link.hash = ''; link.searchParams.set('invite', result.token); return link.toString();
+  }
+  async function removeMember(openId: string) {
+    const response = await fetch(`/api/workspace/members/${encodeURIComponent(openId)}`, { method: 'DELETE', credentials: 'include' });
+    if (!response.ok) throw new Error('تعذّرت إزالة العضو');
+    if (workspaceId) { const result = await fetch(`/api/workspace/members?workspaceId=${workspaceId}`, { credentials: 'include' }); if (result.ok) setMembers(((await result.json()) as { members: typeof members }).members); }
+  }
 
   const weekDays = useMemo(() => {
     const monday = weekStart(selectedDate);
@@ -199,8 +245,8 @@ function App() {
           <span className="brand-icon"><Leaf size={21} strokeWidth={2.1} /></span>
           <span className="brand-name">نَسَق<span className="brand-dot">.</span></span>
         </a>
-        <div className="topbar-center"><span className="status-dot" /> مساحتك محفوظة على هذا الجهاز</div>
-        <button className="avatar" type="button" title="مساحة شخصية" aria-label="مساحة شخصية">م</button>
+        <div className="topbar-center"><span className="status-dot" /> {authLoading ? 'جارٍ التحقق…' : syncStatus}</div>
+        <button className="avatar" type="button" title="الحساب وأدوات مساحة العمل" aria-label="الحساب وأدوات مساحة العمل" onClick={() => setToolsOpen(true)}>{user?.name?.trim()?.[0] ?? <Settings2 size={17} />}</button>
       </header>
 
       <main className="main-content" id="home">
@@ -323,8 +369,9 @@ function App() {
         </section>
       </main>
 
-      <footer className="footer"><span>نَسَق</span><span>تخطيط هادئ، ليوم أوضح</span><span><span className="footer-dot" /> بياناتك محفوظة على جهازك</span></footer>
+      <footer className="footer"><span>نَسَق</span><span>تخطيط هادئ، ليوم أوضح</span><span><span className="footer-dot" /> {user ? 'تتم مزامنة بيانات مساحة العمل' : 'بياناتك محفوظة محليًا على هذا الجهاز'}</span></footer>
 
+      <WorkspaceTools open={toolsOpen} onClose={() => setToolsOpen(false)} state={workspace} onUpdate={setWorkspace} user={user} syncStatus={syncStatus} onLogin={login} onLogout={() => void logout()} workspaceId={workspaceId} members={members} onCreateInvite={createInvite} onRemoveMember={removeMember} />
       {editorTask !== undefined && <TaskEditor initial={editorTask} defaultDate={selectedDate} onClose={() => setEditorTask(undefined)} onSave={saveTask} />}
       {notice && <div className="toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice('')} aria-label="إغلاق"><X size={14} /></button></div>}
     </div>

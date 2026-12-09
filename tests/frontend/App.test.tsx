@@ -21,7 +21,7 @@ describe('واجهة نَسَق', () => {
     await addTask(user, 'مراجعة الخطة');
 
     expect(screen.getByText('مراجعة الخطة')).toBeInTheDocument();
-    const stored = JSON.parse(localStorage.getItem('almorshd.tasks.v1') ?? '[]');
+    const stored = JSON.parse(localStorage.getItem('almorshd.workspace.v2') ?? '{"tasks":[]}').tasks;
     expect(stored).toHaveLength(1);
     expect(stored[0].title).toBe('مراجعة الخطة');
 
@@ -37,7 +37,7 @@ describe('واجهة نَسَق', () => {
     await user.click(screen.getByRole('button', { name: 'إنجاز المهمة' }));
 
     await waitFor(() => {
-      const stored = JSON.parse(localStorage.getItem('almorshd.tasks.v1') ?? '[]');
+      const stored = JSON.parse(localStorage.getItem('almorshd.workspace.v2') ?? '{"tasks":[]}').tasks;
       expect(stored).toHaveLength(2);
       expect(stored.filter((task: { completed: boolean }) => task.completed)).toHaveLength(1);
       expect(new Set(stored.map((task: { seriesId: string }) => task.seriesId)).size).toBe(1);
@@ -46,8 +46,9 @@ describe('واجهة نَسَق', () => {
 
   it('shows a returned AI suggestion and applies its ordering', async () => {
     const user = userEvent.setup();
-    const mockFetch = vi.fn(async (_url: string, options: RequestInit) => {
-      const body = JSON.parse(String(options.body));
+    const mockFetch = vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/auth/me') return new Response(JSON.stringify({}), { status: 401 });
+      const body = JSON.parse(String(options?.body));
       const orderedIds = body.tasks.map((task: { id: string }) => task.id).reverse();
       return new Response(JSON.stringify({ orderedIds, reason: 'ابدأ بالمهمة ذات الموعد الأقرب.' }), {
         status: 200,
@@ -67,6 +68,6 @@ describe('واجهة نَسَق', () => {
       const titles = [...document.querySelectorAll('.task-title')].map((node) => node.textContent);
       expect(titles).toEqual(['المهمة الثانية', 'المهمة الأولى']);
     });
-    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(mockFetch.mock.calls.filter(([url]) => url === '/api/schedule-suggestions')).toHaveLength(1);
   });
 });
