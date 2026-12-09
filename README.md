@@ -1,31 +1,66 @@
-# Almorshd
+# نَسَق
 
-An intelligent daily scheduling application designed to help organize tasks and improve productivity.
+تطبيق ويب عربي هادئ لتنظيم المهام اليومية والأسبوعية. يدعم الأولويات والمواعيد، المهام المتكررة، عرض التقدم، وحفظ المهام محليًا في متصفح المستخدم. يمكن طلب اقتراح ترتيب ذكي يدويًا؛ وعند الضغط على زر الاقتراح تُرسل عناوين المهام غير المكتملة وأولوياتها ومواعيدها إلى خدمة الذكاء الاصطناعي عبر الخادم.
 
-## Project status
+## المزايا
 
-This project is under development.
+- إضافة المهام وتعديلها وإنجازها وحذفها.
+- تحديد الأولوية والموعد والوقت والملاحظات.
+- عرض يومي وأسبوعي.
+- تكرار يومي أو أسبوعي، مع إنشاء الموعد التالي بعد إنجاز المهمة المتكررة.
+- حفظ محلي في `localStorage`؛ لا توجد حسابات مستخدمين أو قاعدة بيانات في هذا الإصدار.
+- اقتراح ترتيب يعتمد على الأولوية والموعد، ولا يعمل إلا بطلب المستخدم.
 
-## Goals
+## المتطلبات
 
-- Organize daily tasks in one place
-- Support smarter scheduling and prioritization
-- Reduce manual planning effort
-- Provide a simple foundation for future automation
+- Node.js 22 أو أحدث.
+- pnpm 11.25 أو إصدار متوافق.
 
-## Planned improvements
+## الإعداد والتشغيل
 
-- Task priorities and deadlines
-- Daily and weekly views
-- Reminders and recurring tasks
-- Intelligent scheduling suggestions
+```bash
+pnpm install
+cp .env.example .env
+pnpm dev
+```
 
-## Development
+يعمل التطبيق على `http://localhost:3000`. إعداد متغيرات الذكاء الاصطناعي مطلوب لتفعيل زر الاقتراح؛ يمكن تشغيل بقية ميزات المهام محليًا دونها.
 
-The repository is being prepared for continued development. Setup instructions and technical details will be added as the implementation evolves.
+## التحقق والبناء
 
-## Author
+```bash
+pnpm typecheck
+pnpm build
+pnpm start
+```
 
-Mohammed Al-obaidi
+يخدم `pnpm start` ملفات `dist/`؛ شغّل `pnpm build` أولًا.
 
-[LinkedIn](https://www.linkedin.com/in/mohammed-al-obaidi-51694a454)
+## متغيرات البيئة
+
+تُضبط في بيئة الخادم فقط، ولا تُضمَّن في ملفات المتصفح:
+
+- `MANUS_API_URL`: عنوان خدمة Manus API المتوافقة مع OpenAI.
+- `MANUS_API_KEY`: مفتاح خدمة الخادم. لا ترفع قيمته إلى GitHub.
+- `PORT`: منفذ الخادم (اختياري، الافتراضي `3000`).
+
+المفتاح غير مطلوب لتثبيت المشروع أو تشغيل الميزات المحلية. لا تشارك بيانات المهام مع خدمة الاقتراحات إلا عند الضغط على زرها.
+
+## بنية المشروع
+
+```text
+src/                 واجهة React بالعربية واتجاه RTL
+server/              خادم Express وواجهة اقتراحات الجدولة
+public/               الأيقونة وبيان المسارات
+index.html            نقطة دخول الصفحة وبياناتها الوصفية
+package.json          الأوامر والتبعيات
+pnpm-lock.yaml        تثبيت إصدارات التبعيات
+pnpm-workspace.yaml   سياسة سكربتات التبعيات
+```
+
+## الأمان والخصوصية
+
+- لا تحفظ أسرار الخدمة في الشيفرة أو الواجهة.
+- ملفات `.env` مستثناة من Git؛ استخدم مدير أسرار في بيئة النشر.
+- تبقى المهام على الجهاز، ويقتصر الإرسال على المهام غير المكتملة التي اختار المستخدم طلب ترتيبها.
+- راجع [سياسة الإبلاغ عن ثغرات](SECURITY.md) قبل إرسال معلومات أمنية.
