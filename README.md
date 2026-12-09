@@ -29,6 +29,7 @@ pnpm dev
 ## التحقق والبناء
 
 ```bash
+pnpm test
 pnpm typecheck
 pnpm build
 pnpm start
@@ -51,6 +52,7 @@ pnpm start
 ```text
 src/                 واجهة React بالعربية واتجاه RTL
 server/              خادم Express وواجهة اقتراحات الجدولة
+tests/               اختبارات واجهة React وخادم الاقتراحات
 public/               الأيقونة وبيان المسارات
 index.html            نقطة دخول الصفحة وبياناتها الوصفية
 package.json          الأوامر والتبعيات
